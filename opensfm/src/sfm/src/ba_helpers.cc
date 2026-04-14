@@ -587,6 +587,7 @@ py::dict BAHelpers::Bundle(
   const bool fix_cameras = !config["optimize_camera_parameters"].cast<bool>();
   ba.SetUseAnalyticDerivatives(
       config["bundle_analytic_derivatives"].cast<bool>());
+  ba.SetUseGpu(config["bundle_use_gpu"].cast<bool>());
   const auto start = std::chrono::high_resolution_clock::now();
 
   const auto& all_cameras = map.GetCameras();
@@ -718,6 +719,13 @@ py::dict BAHelpers::Bundle(
   ba.SetNumThreads(config["processes"].cast<int>());
   ba.SetMaxNumIterations(config["bundle_max_iterations"].cast<int>());
   ba.SetLinearSolverType("SPARSE_SCHUR");
+  // SHJ zhangzhong, Set linear solver type from config
+  if (config.contains("bundle_linear_solver_type")) {
+    auto solver_type_str = config["bundle_linear_solver_type"].cast<std::string>();
+    std::cout << "Bundle linear solver type: " << solver_type_str << std::endl;
+    ba.SetLinearSolverType(solver_type_str);
+  }
+
   const auto timer_setup = std::chrono::high_resolution_clock::now();
 
   {
