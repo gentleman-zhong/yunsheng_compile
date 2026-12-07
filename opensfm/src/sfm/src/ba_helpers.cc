@@ -575,18 +575,32 @@ py::dict BAHelpers::BundleShotPoses(
   return report;
 }
 
+// ------lyf---SHJ---
+// 原代码：
+// py::dict BAHelpers::Bundle(
+//     map::Map& map,
+//     const std::unordered_map<map::CameraId, geometry::Camera>& camera_priors,
+//     const std::unordered_map<map::RigCameraId, map::RigCamera>&
+//         rig_camera_priors,
+//     const AlignedVector<map::GroundControlPoint>& gcp,
+//     const py::dict& config) {
+// 新代码：原 Bundle 增加可选 Track 集合。
 py::dict BAHelpers::Bundle(
     map::Map& map,
     const std::unordered_map<map::CameraId, geometry::Camera>& camera_priors,
     const std::unordered_map<map::RigCameraId, map::RigCamera>&
         rig_camera_priors,
-    const AlignedVector<map::GroundControlPoint>& gcp, const py::dict& config) {
+    const AlignedVector<map::GroundControlPoint>& gcp, const py::dict& config,
+    const std::optional<std::unordered_set<map::LandmarkId>>&
+        selected_track_ids) {
+  // ------lyf---end-----
   py::dict report;
 
   auto ba = bundle::BundleAdjuster();
   const bool fix_cameras = !config["optimize_camera_parameters"].cast<bool>();
   ba.SetUseAnalyticDerivatives(
       config["bundle_analytic_derivatives"].cast<bool>());
+  ba.SetUseGpu(config["bundle_use_gpu"].cast<bool>());
   const auto start = std::chrono::high_resolution_clock::now();
 
   const auto& all_cameras = map.GetCameras();
@@ -598,6 +612,12 @@ py::dict BAHelpers::Bundle(
 
   for (const auto& pt_pair : map.GetLandmarks()) {
     const auto& pt = pt_pair.second;
+    // ------lyf---SHJ---
+    if (selected_track_ids &&
+        selected_track_ids->find(pt.id_) == selected_track_ids->end()) {
+      continue;
+    }
+    // ------lyf---end-----
     ba.AddPoint(pt.id_, pt.GetGlobalPos(), false);
   }
 
@@ -683,6 +703,13 @@ py::dict BAHelpers::Bundle(
 
     // setup observations for any shot type
     for (const auto& lm_obs : shot.GetLandmarkObservations()) {
+      // ------lyf---SHJ---
+      if (selected_track_ids &&
+          selected_track_ids->find(lm_obs.first->id_) ==
+              selected_track_ids->end()) {
+        continue;
+      }
+      // ------lyf---end-----
       const auto& obs = lm_obs.second;
       ba.AddPointProjectionObservation(shot.id_, lm_obs.first->id_, obs.point,
                                        obs.scale);
@@ -718,6 +745,13 @@ py::dict BAHelpers::Bundle(
   ba.SetNumThreads(config["processes"].cast<int>());
   ba.SetMaxNumIterations(config["bundle_max_iterations"].cast<int>());
   ba.SetLinearSolverType("SPARSE_SCHUR");
+  // SHJ zhangzhong, Set linear solver type from config
+  if (config.contains("bundle_linear_solver_type")) {
+    auto solver_type_str = config["bundle_linear_solver_type"].cast<std::string>();
+    std::cout << "Bundle linear solver type: " << solver_type_str << std::endl;
+    ba.SetLinearSolverType(solver_type_str);
+  }
+
   const auto timer_setup = std::chrono::high_resolution_clock::now();
 
   {
@@ -727,7 +761,12 @@ py::dict BAHelpers::Bundle(
 
   const auto timer_run = std::chrono::high_resolution_clock::now();
 
-  BundleToMap(ba, map, !fix_cameras);
+  // ------lyf---SHJ---
+  // 原代码：
+  // BundleToMap(ba, map, !fix_cameras);
+  // 新代码：向 BundleToMap 传递可选 Track 集合。
+  BundleToMap(ba, map, !fix_cameras, selected_track_ids);
+  // ------lyf---end-----
 
   const auto timer_teardown = std::chrono::high_resolution_clock::now();
   report["brief_report"] = ba.BriefReport();
@@ -749,8 +788,17 @@ py::dict BAHelpers::Bundle(
   return report;
 }
 
-void BAHelpers::BundleToMap(const bundle::BundleAdjuster& bundle_adjuster,
-                            map::Map& output_map, bool update_cameras) {
+// ------lyf---SHJ---
+// 原代码：
+// void BAHelpers::BundleToMap(const bundle::BundleAdjuster& bundle_adjuster,
+//                             map::Map& output_map, bool update_cameras) {
+// 新代码：原 BundleToMap 增加可选 Track 集合。
+void BAHelpers::BundleToMap(
+    const bundle::BundleAdjuster& bundle_adjuster, map::Map& output_map,
+    bool update_cameras,
+    const std::optional<std::unordered_set<map::LandmarkId>>&
+        selected_track_ids) {
+  // ------lyf---end-----
   // update cameras
   if (update_cameras) {
     for (auto& cam : output_map.GetCameras()) {
@@ -795,6 +843,12 @@ void BAHelpers::BundleToMap(const bundle::BundleAdjuster& bundle_adjuster,
 
   // Update points
   for (auto& point : output_map.GetLandmarks()) {
+    // ------lyf---SHJ---
+    if (selected_track_ids &&
+        selected_track_ids->find(point.first) == selected_track_ids->end()) {
+      continue;
+    }
+    // ------lyf---end-----
     const auto& pt = bundle_adjuster.GetPoint(point.first);
     if (!pt.GetValue().allFinite()) {
       throw std::runtime_error("Point " + point.first +

@@ -22,10 +22,26 @@ PYBIND11_MODULE(pysfm, m) {
         py::call_guard<py::gil_scoped_release>());
 
   py::class_<sfm::BAHelpers>(m, "BAHelpers")
-      .def_static("bundle", &sfm::BAHelpers::Bundle)
+      // ------lyf---SHJ---
+      // 原代码：
+      // .def_static("bundle", &sfm::BAHelpers::Bundle)
+      // 新代码：原 bundle 接口增加可选参数以支持两种模式。
+      .def_static("bundle", &sfm::BAHelpers::Bundle, py::arg("map"),
+                  py::arg("camera_priors"), py::arg("rig_camera_priors"),
+                  py::arg("gcp"), py::arg("config"),
+                  py::arg("selected_track_ids") = py::none())
+      // ------lyf---end-----
       .def_static("bundle_local", &sfm::BAHelpers::BundleLocal)
       .def_static("bundle_shot_poses", &sfm::BAHelpers::BundleShotPoses)
-      .def_static("bundle_to_map", &sfm::BAHelpers::BundleToMap)
+      // ------lyf---SHJ---
+      // 原代码：
+      // .def_static("bundle_to_map", &sfm::BAHelpers::BundleToMap)
+      // 新代码：为新增的可选参数提供默认值。
+      .def_static("bundle_to_map", &sfm::BAHelpers::BundleToMap,
+                  py::arg("bundle_adjuster"), py::arg("output_map"),
+                  py::arg("update_cameras"),
+                  py::arg("selected_track_ids") = py::none())
+      // ------lyf---end-----
       .def_static("shot_neighborhood_ids", &sfm::BAHelpers::ShotNeighborhoodIds)
       .def_static("detect_alignment_constraints",
                   &sfm::BAHelpers::DetectAlignmentConstraints)
